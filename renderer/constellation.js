@@ -15,8 +15,9 @@ const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(
 const fib = (i, n) => { const y = 1 - (i + 0.5) / n * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996; return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r); };
 
 let renderer, scene, camera, bgScene, bgCam, controls, cloud, points, uniforms, data, now, projects = [], pts = [];
+let shell, spin = 0;
 let hoverIdx = -1, sel = -1, down = null, flyTo = null, running = false, clockTimer = 0;
-const HOME = new THREE.Vector3(0, 60, 620);
+const HOME = new THREE.Vector3(0, 45, 440);
 const clock = new THREE.Clock();
 const ago = (t) => { const d = (now - t) / DAY; return d < 1 / 24 ? 'maintenant' : d < 1 ? Math.round(d * 24) + ' h' : Math.round(d) + ' j'; };
 
@@ -39,6 +40,7 @@ function setup() {
   bgCam = camera.clone(); bgCam.lookAt(0, 0, 0);
   renderer.autoClear = false;
   uniforms = { uTime: { value: 0 }, uSel: { value: -1 }, uHover: { value: -1 }, uScale: { value: 1 } };
+  shell = makeShell(); scene.add(shell.group);
   new ResizeObserver(resize).observe(view);
   // On the scrolling Home page a plain wheel scrolls the page; pinch (ctrlKey) or ⌘+wheel zooms the cloud.
   q('canvas').addEventListener('wheel', (e) => { if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); }, { capture: true });
@@ -138,6 +140,53 @@ function build() {
   hud();
 }
 
+// Decorative outer shell (not data): a linked sphere that counter-rotates around the cloud, with pulses hopping along its links.
+function makeShell() {
+  const N = 150, SR = R * 1.3, v = Array.from({ length: N }, (_, i) => fib(i, N).multiplyScalar(SR));
+  const links = [], seen = new Set(), adj = v.map(() => []);
+  v.forEach((a, i) => v.map((b, j) => [a.distanceToSquared(b), j]).sort((x, y) => x[0] - y[0]).slice(1, 4).forEach(([, j]) => {
+    const key = Math.min(i, j) * N + Math.max(i, j);
+    if (!seen.has(key)) { seen.add(key); adj[i].push(links.length); adj[j].push(links.length); links.push([i, j]); }
+  }));
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const x = cv.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(cv), add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+  const group = new THREE.Group(); group.position.y = 20;
+  const lineMat = new THREE.LineBasicMaterial({ color: 0xf07fa3, opacity: 0.16, ...add });
+  const dotMat = new THREE.PointsMaterial({ color: 0xf6d3e0, size: 5, map: tex, opacity: 0.55, ...add });
+  const pulseMat = new THREE.PointsMaterial({ color: 0xfff0f5, size: 14, map: tex, opacity: 1, ...add });
+  group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(links.flatMap(([a, b]) => [v[a], v[b]])), lineMat));
+  group.add(new THREE.Points(new THREE.BufferGeometry().setFromPoints(v), dotMat));
+  const r = rng(7), pulses = Array.from({ length: 14 }, () => ({ l: (r() * links.length) | 0, t: r(), back: r() < 0.5 }));
+  const pgeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(pulses.length * 3), 3));
+  group.add(new THREE.Points(pgeo, pulseMat));
+  const tmp = new THREE.Vector3();
+  return {
+    group,
+    update(dt, dim) {
+      const k = Math.min(1, dt * 4); // fade the shell back when a project is focused
+      lineMat.opacity += ((dim ? 0.04 : 0.16) - lineMat.opacity) * k;
+      dotMat.opacity += ((dim ? 0.15 : 0.55) - dotMat.opacity) * k;
+      pulseMat.opacity += ((dim ? 0.2 : 1) - pulseMat.opacity) * k;
+      if (reduce) return;
+      group.rotation.y -= dt * 0.09;
+      pulses.forEach((u, i) => {
+        u.t += dt * 1.1;
+        if (u.t >= 1) { // hop onto another link leaving the node we just reached
+          const end = links[u.l][u.back ? 0 : 1], next = adj[end].filter((l) => l !== u.l);
+          u.l = next[(r() * next.length) | 0] ?? u.l; u.back = links[u.l][1] === end; u.t = 0;
+        }
+        const [a, b] = links[u.l];
+        tmp.lerpVectors(u.back ? v[b] : v[a], u.back ? v[a] : v[b], u.t);
+        pgeo.attributes.position.setXYZ(i, tmp.x, tmp.y, tmp.z);
+      });
+      pgeo.attributes.position.needsUpdate = true;
+    },
+  };
+}
+
 function pick(e) {
   const b = renderer.domElement.getBoundingClientRect();
   const ptr = new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1);
@@ -177,7 +226,7 @@ function bindEvents() {
 function select(k, fly) {
   sel = k; uniforms.uSel.value = k;
   view.querySelectorAll('.cst-proj button').forEach((b) => b.classList.toggle('on', +b.dataset.k === k));
-  if (k < 0) { q('detail').innerHTML = '<p class="cst-cap">Survole un point · clique un projet</p>'; return; }
+  if (k < 0) { q('detail').innerHTML = ''; return; }
   const p = projects[k];
   if (fly) {
     const ctr = new THREE.Vector3(); let n = 0;
@@ -190,8 +239,8 @@ function select(k, fly) {
     <dt>Dernière modif</dt><dd>${ago(p.last)}</dd>
     <dt>Fichiers touchés 7 j</dt><dd>${nf.format(p.week)}</dd>
     <dt>Fichiers au total</dt><dd>${nf.format(p.total)}</dd>
-    <dt>Tokens Claude 7 j</dt><dd>${big(p.claude)}</dd>
-    <dt>Sessions Codex 7 j</dt><dd>${p.codex}</dd>
+    <dt>Tokens Claude</dt><dd>${big(p.claude)}</dd>
+    <dt>Sessions Codex</dt><dd>${p.codex}</dd>
     <dt>Dernière IA</dt><dd>${last ? esc(S.presets[last]?.label || last) : '—'}</dd></dl>
     <button class="cst-btn" type="button" id="cst-open">${last && installed(last) ? 'Ouvrir ' + esc(S.presets[last].label) : 'Ouvrir…'}</button>`;
   q('open').onclick = () => launch(p);
@@ -210,21 +259,14 @@ function hud() {
   const sorted = [...projects].sort((a, b) => b.last - a.last);
   q('projCount').textContent = projects.length;
   q('proj').innerHTML = sorted.map((p) => `<button type="button" data-k="${p.k}"><span>${esc(p.name)}</span><span>${ago(p.last)}</span></button>`).join('');
-  const spark = (vals) => {
-    const max = Math.max(1, ...vals), w = 240, h = 22;
-    const d = vals.map((v, i) => `${i ? 'L' : 'M'}${(i / (vals.length - 1) * w).toFixed(1)} ${(h - 2 - v / max * (h - 4)).toFixed(1)}`).join(' ');
-    return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="#e8829f" stroke-width="1.2" opacity=".85"/></svg>`;
-  };
-  const perDay = Array.from({ length: 14 }, (_, i) => pts.filter((x) => Math.floor((now - x.t) / DAY) === 13 - i).length);
   const sum = (k) => projects.reduce((s, p) => s + p[k], 0);
-  const weekFiles = sum('week'), active = projects.filter((p) => now - p.last < 7 * DAY).length;
-  const vital = (label, v, unit, side, series) => `<div class="cst-vital"><div class="row cst-cap"><span>${label}</span><span>${side}</span></div><div class="v">${v}${unit ? ` <small>${unit}</small>` : ''}</div>${series ? spark(series) : ''}</div>`;
-  q('vitals').innerHTML = vital('Fichiers touchés', nf.format(weekFiles), '', '14 j', perDay)
-    + vital('Tokens Claude', big(sum('claude')), '', 'hors cache')
-    + vital('Projets actifs', active, `/ ${projects.length}`, '')
-    + vital('Sessions Codex', sum('codex'), '', '');
-  q('recent').innerHTML = pts.slice().sort((a, b) => b.t - a.t).slice(0, 7)
-    .map((x) => `<li><span>${esc(x.f.split('/').pop())}</span><span>${esc(projects[x.k].name)} · ${ago(x.t)}</span></li>`).join('');
+  const weekFiles = sum('week');
+  // All time: files still on disk, and every local log still present.
+  const vital = (label, v, side) => `<div class="cst-vital"><div class="row cst-cap"><span>${label}</span><span>${side}</span></div><div class="v">${v}</div></div>`;
+  q('vitals').innerHTML = vital('Fichiers', nf.format(sum('total')), '')
+    + vital('Tokens Claude', big(sum('claude')), 'hors cache')
+    + vital('Projets', projects.length, '')
+    + vital('Sessions Codex', nf.format(sum('codex')), '');
   const top = [...projects].sort((a, b) => b.week - a.week)[0];
   if (!top) return;
   const share = Math.round(top.week / Math.max(1, weekFiles) * 100);
@@ -232,7 +274,6 @@ function hud() {
   q('bigNum').innerHTML = `${nf.format(top.week)}<small>FICHIERS · 7 J</small>`;
   q('bar').style.width = share + '%';
   q('focusMeta').innerHTML = `<span>Part <b>${share} %</b></span><span>Tokens <b>${big(top.claude)}</b></span><span>Modifié <b>${ago(top.last)}</b></span>`;
-  q('status').innerHTML = `<span>Core · live</span><span>Projets · ${projects.length}</span><span>Fichiers · ${nf.format(pts.length)}</span>`;
 }
 
 function tick() {
@@ -251,7 +292,11 @@ function resize() {
 function frame() {
   const dt = Math.min(0.05, clock.getDelta());
   uniforms.uTime.value = clock.elapsedTime;
-  if (!reduce && hoverIdx < 0 && sel < 0) cloud.rotation.y += dt * 0.06;
+  if (!reduce && hoverIdx < 0 && sel < 0) {
+    spin += dt; cloud.rotation.y += dt * 0.06;
+    cloud.rotation.x = Math.sin(spin * 0.35) * 0.3; cloud.rotation.z = Math.cos(spin * 0.27) * 0.15; // slow wobble of the spin axis
+  }
+  shell.update(dt, sel >= 0);
   if (flyTo) {
     controls.target.lerp(flyTo.target, 0.07);
     camera.position.lerp(flyTo.cam, 0.07);

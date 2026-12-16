@@ -57,13 +57,14 @@ async function openTab({ preset, cwd, project = null, model = null, pull = null,
     toast('Choose a local model first');
     return openFinder();
   }
-  const tab = { uid: ++uid, preset, cwd, project, model: model || (preset === 'ollama' ? S.settings.defaultModel : null), pull, exited: false, since: Date.now(), state: 'idle', lastPoke: Date.now() + 4000 }; // startup output isn't a task
+  const tab = { uid: ++uid, preset, cwd, project, model: model || (preset === 'ollama' ? S.settings.defaultModel : null), pull, exited: false, hooked: preset === 'claude', since: Date.now(), state: 'idle', lastPoke: Date.now() + 4000 }; // startup output isn't a task
   const pane = document.createElement('section');
   pane.className = 'pane';
   if (AI_COLOR[preset]) pane.style.setProperty('--ai', AI_COLOR[preset]);
   pane.innerHTML = `<div class="pane-head">${ICONS[preset]}<span class="path"></span><span class="tok"></span><span class="badge"></span></div><div class="term"></div>`;
   $('#stage').appendChild(pane);
   tab.el = pane;
+  setupPrompt(tab);
   tab.term = new Terminal({
     fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace', fontSize: 13, lineHeight: 1.2,
     cursorBlink: !reduceMotion, cursorStyle: 'block', scrollback: 5000, allowProposedApi: true,
@@ -91,6 +92,7 @@ async function openTab({ preset, cwd, project = null, model = null, pull = null,
   tab.term.onData((d) => {
     if (tab.exited) return closeTab(tab.uid);
     tab.lastPoke = Date.now(); // the echo of your own typing isn't AI work
+    if (tab.hooked && (d === '\x1b' || d === '\x03') && tab.state === 'working') setTabState(tab, 'idle'); // Esc/Ctrl+C interrupt fires no Stop hook
     api.write(tab.pty, d);
   });
   tab.term.onResize(({ cols, rows }) => { tab.lastPoke = Date.now(); api.resize(tab.pty, cols, rows); }); // redraw after resize isn't work either
@@ -107,6 +109,7 @@ function closeTab(id, silent) {
   if (i < 0) return;
   if (!silent && S.tabs[i].state === 'working' && !S.tabs[i].exited) return confirmClose(S.tabs[i]);
   const [tab] = S.tabs.splice(i, 1);
+  cancelTabDictation(tab);
   if (tab.pty) { api.kill(tab.pty); byPty.delete(tab.pty); }
   tab.term.dispose(); tab.el.remove();
   if (S.pair && S.pair.includes(id)) S.pair = null;
@@ -188,6 +191,7 @@ api.onData((id, d) => {
   const t = byPty.get(id);
   if (!t) return;
   t.term.write(d);
+  if (t.hooked) return; // state comes from Claude's hooks instead
   const now = Date.now();
   if (now - t.lastPoke < 500) return;
   t.lastOut = now; t.busySince ??= now;
@@ -209,15 +213,25 @@ setInterval(() => {
   const now = Date.now();
   for (const t of S.tabs) {
     if (t.state === 'waiting' && seen(t)) setTabState(t, 'idle');
-    if (t.state !== 'working' || now - t.lastOut < QUIET) continue;
+    if (t.hooked || t.state !== 'working' || now - t.lastOut < QUIET) continue;
     const long = t.lastOut - t.busySince >= MIN_TASK;
     t.busySince = null;
-    if (!long || seen(t) || t.exited) { setTabState(t, 'idle'); continue; }
-    setTabState(t, 'waiting');
-    const n = new Notification(`${S.presets[t.preset].label} finished or needs you`, { body: tabLabel(t), silent: false });
-    n.onclick = () => { api.focusWindow(); activate(t.uid); };
+    if (!long) { setTabState(t, 'idle'); continue; }
+    needsYou(t, 'finished or needs you');
   }
 }, 1000);
+function needsYou(t, what) {
+  if (seen(t) || t.exited) return setTabState(t, 'idle');
+  setTabState(t, 'waiting');
+  const n = new Notification(`${S.presets[t.preset].label} ${what}`, { body: tabLabel(t), silent: false });
+  n.onclick = () => { api.focusWindow(); activate(t.uid); };
+}
+api.onAgent((id, ev) => {
+  const t = byPty.get(id);
+  if (!t) return;
+  if (ev === 'busy') setTabState(t, 'working');
+  else needsYou(t, ev === 'ask' ? 'needs you' : 'finished');
+});
 window.addEventListener('focus', () => S.tabs.forEach((t) => t.state === 'waiting' && seen(t) && setTabState(t, 'idle')));
 
 /* ---------- clickable links and file paths ---------- */
@@ -265,6 +279,7 @@ api.onExit((id) => {
   const t = byPty.get(id);
   if (!t) return;
   t.exited = true;
+  cancelTabDictation(t);
   t.term.write('\r\n\x1b[2m[Session ended. Press any key to close this tab.]\x1b[0m');
   renderTabs(); renderModels();
 });
@@ -488,7 +503,7 @@ function renderUsage(tool) {
       ${under ? `<div class="week"><div class="meter-top"><span>Weekly</span><b>${under.percentUsed}%</b></div><div class="bar ${under.percentUsed >= 80 ? 'hot' : ''}"><i data-w="${under.percentUsed}"></i></div>${under.resets ? `<div class="reset">Resets ${esc(under.resets)}</div>` : ''}</div>` : ''}
       <div class="reset">${status}</div>
       ${S.tools.installed[tool] ? `<div class="orb-actions"><button class="chip" data-refresh="${tool}" ${loading ? 'disabled' : ''}>${loading ? 'Reading…' : 'Refresh'}</button>
-        ${meters || (u && u.text) ? `<details><summary>Details</summary>${meters}${u && u.text ? `<pre class="raw">${esc(u.text)}</pre>` : ''}</details>` : ''}</div>` : ''}
+        ${meters || (u && u.text) ? `<details><summary>Details</summary><div class="pop">${meters}${u && u.text ? `<pre class="raw">${esc(u.text)}</pre>` : ''}</div></details>` : ''}</div>` : ''}
     </div>`;
   requestAnimationFrame(() => el.querySelectorAll('.bar i[data-w]').forEach((i) => (i.style.width = i.dataset.w + '%')));
   renderUsageWidget();
@@ -725,30 +740,16 @@ function applyAccent(c) {
 
 /* ---------- home ---------- */
 function renderHome() {
-  const h = new Date().getHours();
-  const quick = ['claude', 'codex', 'gemini', 'opencode', 'ollama', 'shell'].map((k) => `<button data-quick="${k}" class="${installed(k) ? '' : 'off'}"><span class="ico">${ICONS[k]}</span><span class="t">${esc(S.presets[k].label)}</span><span class="s">${installed(k) ? DESC[k] : 'Not installed'}</span></button>`).join('');
-  $('#home').innerHTML = `
-    <div class="headline-top">
-      <div><div class="eyebrow">${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'} · ${S.projects.projects.length} projects</div><h1>Launch an AI in any project.</h1></div>
-      <div class="headline-actions"><button class="chip" data-go="term">Open terminals</button><button class="chip primary" data-go="new">New terminal</button></div>
-    </div>
-    <div class="quick">${quick}</div>`;
   $('#emptyStage').innerHTML = `<span class="empty-ico">${ICONS.shell}</span><h1>Pick a project.</h1>
     <p class="muted">Choose one on the left, or start a terminal in your projects folder.</p>
     <div class="chips">${['claude', 'codex', 'gemini', 'opencode', 'ollama', 'shell'].map((k) => `<button class="chip ${installed(k) ? '' : 'off'}" data-quick="${k}">${esc(S.presets[k].label)}</button>`).join('')}</div>
     <div class="keys"><span><kbd>⌘T</kbd> new tab</span><span><kbd>⌘W</kbd> close</span><span><kbd>⌘1</kbd>–<kbd>⌘9</kbd> switch</span><span><kbd>⌘D</kbd> split</span></div>`;
 }
 $('#emptyStage').addEventListener('click', (e) => { const q = e.target.closest('[data-quick]'); if (q) openTab({ preset: q.dataset.quick, cwd: S.projects.exists ? S.projects.dir : null }); });
-$('#home').addEventListener('click', (e) => {
-  const g = e.target.closest('[data-go]');
-  if (g) return g.dataset.go === 'term' ? setView('term') : openLauncher(null);
-  const q = e.target.closest('[data-quick]');
-  if (q) return openTab({ preset: q.dataset.quick, cwd: S.projects.exists ? S.projects.dir : null });
-});
 
 /* ---------- boot ---------- */
 // ---------- copied images: drag (or click) one into a terminal to attach it ----------
-const shellPath = (p) => p.replace(/([^\w\/.\-])/g, '\\$1') + ' '; // escaped like a Finder drop, which Claude Code and Codex read as an image
+const shellPath = (p) => `'${String(p).replace(/'/g, `'\\''`)}' `;
 function insertClip(tab, p) { if (!tab?.pty) return; activate(tab.uid); tab.term.paste(shellPath(p)); tab.term.focus(); }
 function renderClips(list) {
   $('#clipsCount').textContent = list.length || '';
@@ -760,13 +761,6 @@ $('#clipsBtn').onclick = (e) => { e.stopPropagation(); const p = $('#clipsPop');
 document.addEventListener('click', (e) => { if (!e.target.closest('.clips')) { $('#clipsPop').hidden = true; $('#clipsBtn').setAttribute('aria-expanded', 'false'); } });
 $('#clipsPop').addEventListener('dragstart', (e) => { if (e.target.dataset.path) { e.dataTransfer.setData('text/x-orbit-clip', e.target.dataset.path); setView('term'); } });
 $('#clipsPop').addEventListener('click', (e) => { if (e.target.dataset.path) { insertClip(S.tabs.find((t) => t.uid === S.active), e.target.dataset.path); $('#clipsPop').hidden = true; } });
-$('#stage').addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/x-orbit-clip') && e.target.closest('.pane')) e.preventDefault(); });
-$('#stage').addEventListener('drop', (e) => {
-  const p = e.dataTransfer.getData('text/x-orbit-clip'), pane = e.target.closest('.pane');
-  if (!p || !pane) return;
-  e.preventDefault();
-  insertClip(S.tabs.find((t) => t.el === pane), p);
-});
 api.onClips(renderClips);
 api.clips().then(renderClips);
 

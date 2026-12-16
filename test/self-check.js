@@ -87,11 +87,12 @@ fsx.writeFileSync(px.join(root, 'Alpha', 'a.js'), '');
 fsx.writeFileSync(px.join(root, 'Alpha', 'node_modules', 'skip.js'), '');
 fsx.mkdirSync(px.join(home, '.claude', 'projects', 'x'), { recursive: true });
 fsx.writeFileSync(px.join(home, '.claude', 'projects', 'x', 's.jsonl'),
-  JSON.stringify({ cwd: px.join(fsx.realpathSync(root), 'Alpha', 'src'), timestamp: new Date().toISOString(), message: { usage: { input_tokens: 10, cache_creation_input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 999 } } }));
+  JSON.stringify({ cwd: px.join(fsx.realpathSync(root), 'Alpha', 'src'), timestamp: new Date().toISOString(), message: { usage: { input_tokens: 10, cache_creation_input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 999 } } })
+  + '\n' + JSON.stringify({ cwd: px.join(fsx.realpathSync(root), 'Alpha'), timestamp: '2020-01-01T00:00:00Z', message: { usage: { input_tokens: 3, output_tokens: 0 } } }));
 const cd = collect(root, home);
 assert.strictEqual(cd.projects.length, 1);
 assert.deepStrictEqual(cd.projects[0].files.map((f) => f.f), ['a.js']);
-assert.strictEqual(cd.projects[0].claude, 22); // cache reads excluded
+assert.strictEqual(cd.projects[0].claude, 25); // all time, cache reads excluded
 assert.strictEqual(cd.projects[0].lastAi, 'claude');
 console.log('Constellation data OK');
 

@@ -1,5 +1,5 @@
 // Data for the Constellation view: every file of every project (name + mtime only), plus
-// per-project Claude tokens and Codex sessions from local logs. Nothing is read inside files
+// per-project Claude tokens and Codex sessions from all local logs still on disk (all time). Nothing is read inside files
 // except the log lines' cwd, timestamp and token counts.
 const fs = require('fs');
 const path = require('path');
@@ -47,7 +47,6 @@ function collect(root, home = os.homedir(), now = Date.now()) {
     let files; try { files = fs.readdirSync(path.join(cdir, d)).filter((f) => f.endsWith('.jsonl')); } catch { continue; }
     for (const f of files) {
       const fp = path.join(cdir, d, f);
-      try { if (fs.statSync(fp).mtimeMs < now - 40 * DAY) continue; } catch { continue; }
       readLines(fp, (line) => {
         if (!line.includes('"cwd"')) return;
         let o; try { o = JSON.parse(line); } catch { return; }
@@ -55,7 +54,7 @@ function collect(root, home = os.homedir(), now = Date.now()) {
         const t = Date.parse(o.timestamp) || 0;
         seen(p, 'claude', t);
         const u = o.message && o.message.usage;
-        if (u && t > since) p.claude += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
+        if (u) p.claude += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0);
       });
     }
   }
@@ -72,7 +71,7 @@ function collect(root, home = os.homedir(), now = Date.now()) {
         const proj = byCwd(pl.cwd); if (!proj) continue;
         const t = Date.parse(pl.timestamp || o.timestamp) || fs.statSync(p).mtimeMs;
         seen(proj, 'codex', t);
-        if (t > since) proj.codex++;
+        proj.codex++;
       } catch {}
     }
   })(path.join(home, '.codex', 'sessions'));

@@ -39,56 +39,49 @@
   </header>
 
   <main class="view dash" id="dashboard">
-    <div class="dash-inner">
-      <section class="cst" id="cstView" tabindex="-1">
-        <div class="cst-canvas" id="cst-canvas"></div>
-        <div class="cst-vignette"></div>
-        <div class="cst-hud cst-brand"><h1>CONSTELLATION</h1><div class="cst-cap">Tes projets · un point par fichier</div></div>
-        <div class="cst-hud cst-status cst-cap" id="cst-status"></div>
+    <section class="cst" id="cstView" tabindex="-1">
+      <div class="cst-canvas" id="cst-canvas"></div>
+      <div class="cst-vignette"></div>
+      <div class="cst-grid">
         <div class="cst-hud cst-clock"><div class="t" id="cst-clock"></div><div class="cst-cap" id="cst-date"></div></div>
         <div class="cst-hud cst-left">
-          <section><div class="cst-sec cst-cap">Signes vitaux <b>7 j</b></div><div id="cst-vitals"></div></section>
-          <section class="cst-recent-wrap"><div class="cst-sec cst-cap">Derniers fichiers</div><ul class="cst-recent" id="cst-recent"></ul></section>
+          <section><div class="cst-sec cst-cap">Signes vitaux</div><div id="cst-vitals"></div></section>
+          <div class="cst-panel" id="activity"></div>
+        </div>
+        <div class="cst-center">
+          <div class="cst-hud cst-focus">
+            <div class="cst-cap">Projet phare · <b id="cst-topName"></b></div>
+            <div class="big" id="cst-bigNum"></div>
+            <div class="cst-bar"><i id="cst-bar"></i></div>
+            <div class="cst-cap meta" id="cst-focusMeta"></div>
+          </div>
+          <div class="cst-hud cst-foot">
+            <button class="cst-reset" id="cst-reset" type="button">Vue d'ensemble</button>
+          </div>
         </div>
         <div class="cst-hud cst-right">
-          <div class="cst-sec cst-cap">Projets <b id="cst-projCount"></b></div>
+          <section class="cst-proj-wrap"><div class="cst-sec cst-cap">Projets <b id="cst-projCount"></b></div>
           <div class="cst-proj" id="cst-proj"></div>
-          <div class="cst-detail" id="cst-detail"></div>
+          <div class="cst-detail" id="cst-detail"></div></section>
+          <div class="cst-panel hero-models">
+            <div class="cst-sec cst-cap">AI models <button class="link-btn" id="toolsRefresh" title="Check again">Check</button></div>
+            <div id="modelCards"></div>
+            <ul class="ollama-list" id="ollamaList"></ul>
+          </div>
+          <div class="cst-panel" id="localCard"></div>
         </div>
-        <div class="cst-hud cst-focus">
-          <div class="cst-cap">Projet phare · <b id="cst-topName"></b></div>
-          <div class="big" id="cst-bigNum"></div>
-          <div class="cst-bar"><i id="cst-bar"></i></div>
-          <div class="cst-cap meta" id="cst-focusMeta"></div>
+        <div class="cst-hud cst-bottom">
+          <div class="hero-usage">
+            <div class="orb-cell" id="usageClaude"></div>
+            <div class="orb-cell" id="usageCodex"></div>
+            <div class="orb-cell" id="usageGemini"></div>
+          </div>
         </div>
-        <div class="cst-hud cst-help cst-cap">Glisser : tourner · Pincer ou ⌘ + molette : entrer dans le nuage · Clic droit : déplacer · Double-clic : ouvrir</div>
-        <button class="cst-reset" id="cst-reset" type="button">Vue d'ensemble</button>
-        <div class="cst-empty" id="cst-empty" hidden>Aucun fichier trouvé dans ton dossier de projets.</div>
-        <div class="cst-tip" id="cst-tip"></div>
-      </section>
-
-      <section class="hero">
-        <div class="hero-usage card">
-          <div class="orb-cell" id="usageClaude"></div>
-          <div class="orb-cell" id="usageCodex"></div>
-          <div class="orb-cell" id="usageGemini"></div>
-        </div>
-        <div class="hero-models card">
-          <div class="card-head"><span class="eyebrow-dot"></span><h2>AI models</h2><button class="link-btn" id="toolsRefresh" title="Check again">Check</button></div>
-          <div id="modelCards"></div>
-          <div class="sub-head">Installed local models</div>
-          <ul class="ollama-list" id="ollamaList"></ul>
-        </div>
-      </section>
-
-      <div class="headline" id="home"></div>
-
-      <section class="grid3">
-        <div class="card big" id="activity"></div>
-        <div class="card big" id="localCard"></div>
-        <div class="card big" id="systemCard"></div>
-      </section>
-    </div>
+      </div>
+      <div class="cst-empty" id="cst-empty" hidden>Aucun fichier trouvé dans ton dossier de projets.</div>
+      <div class="cst-tip" id="cst-tip"></div>
+      <div id="systemCard" hidden></div>
+    </section>
   </main>
 
   <main class="view term-view" id="termView">
@@ -119,6 +112,7 @@
 
   <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="prompt.js"></script>
   <script src="app.js"></script>
   <script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
   <script type="module" src="constellation.js"></script>

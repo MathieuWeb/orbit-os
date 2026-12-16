@@ -6,9 +6,14 @@
   "main": "main.js",
   "private": true,
   "scripts": {
+    "build:dictation": "node scripts/build-dictation.js",
+    "prestart": "npm run build:dictation",
+    "predist": "npm run build:dictation",
     "start": "electron .",
     "postinstall": "node scripts/postinstall.js",
     "test": "node test/self-check.js",
+    "test:prompt": "node test/prompt-smoke.js",
+    "test:dictation": "node test/prompt-dictation.js",
     "dist": "electron-builder --mac --arm64",
     "install:app": "zsh scripts/build-app.sh"
   },
@@ -30,6 +35,10 @@
     "npmRebuild": false,
     "directories": { "output": "dist.noindex" },
     "mac": {
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Orbit OS utilise le microphone pour dicter vos prompts.",
+        "NSSpeechRecognitionUsageDescription": "Orbit OS transcrit votre voix dans le brouillon du prompt."
+      },
       "target": "dir",
       "category": "public.app-category.developer-tools",
       "icon": "build/icon.png"
@@ -37,6 +46,7 @@
     "asarUnpack": [
       "node_modules/node-pty/**"
     ],
+    "extraResources": [{ "from": "build/orbit-dictation", "to": "orbit-dictation" }],
     "files": [
       "main.js",
       "preload.js",

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>local.aiterminal.dictation</string>
+  <key>CFBundleName</key><string>Orbit OS</string>
+  <key>NSMicrophoneUsageDescription</key><string>Orbit OS utilise le microphone pour dicter vos prompts.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Orbit OS transcrit votre voix dans le brouillon du prompt.</string>
+</dict></plist>

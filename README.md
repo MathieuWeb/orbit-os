@@ -50,3 +50,27 @@ models.json          catalog of abliterated coding models (tag, size, score)
 
 The app never opens credential files. It only launches the official CLIs. From session logs it keeps
 token counts, timestamps and the project folder name, never message content.
+
+## Prompts, files and dictation
+
+Each terminal has an editable prompt draft. Drop files onto the draft, or use **+ Fichiers**;
+click a file chip to remove it. **Insérer** (Cmd+Enter) pastes the text and quoted file paths
+into that terminal. Press Enter in the CLI when ready to submit. Dropping files directly
+onto the terminal inserts their paths immediately, without submitting the prompt.
+The selected CLI determines which file formats it can read; local Ollama chat does not
+automatically gain file or image support from a pasted path.
+
+On macOS, **Dicter** transcribes French or English into the draft at the cursor. Grant microphone
+and speech recognition access when asked. Click **Arrêter** to finish (60 seconds maximum),
+then edit or insert the transcript. Dictation requires Apple's on-device recognition for the
+selected language; it reports an error if unavailable instead of using cloud transcription.
+Enable Dictation and download the language in System Settings > Keyboard if needed.
+Orbit does not save audio or prompt drafts.
+
+`npm start` and `npm run dist` compile the native dictation helper automatically using Xcode
+Command Line Tools. You can also run `npm run build:dictation`. The build tries installed
+SDKs to accommodate a compiler that is older than the default SDK.
+
+`npm run test:prompt` runs the Electron prompt smoke test with isolated temporary app data
+and writes a screenshot to the system temporary directory. Microphone permission and real
+speech recognition still require a manual check on the target Mac.

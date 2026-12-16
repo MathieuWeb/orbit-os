@@ -10,6 +10,7 @@ const usage = require('./services/usage');
 const finder = require('./services/modelFinder');
 const system = require('./services/system');
 const constellation = require('./services/constellation');
+const dictation = require('./services/dictation');
 
 // Renamed from "AI Terminal": keep the existing settings, tabs and favorites folder.
 app.setPath('userData', path.join(app.getPath('appData'), 'AI Terminal'));
@@ -61,6 +62,7 @@ function baseEnv(preset) {
 
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 const statusFile = () => path.join(app.getPath('userData'), 'claude-status.json');
+const eventsFile = () => path.join(app.getPath('userData'), 'agent-events.log');
 
 // Live Claude limits: app-launched sessions get a status line script that saves the status JSON
 // (it carries `rate_limits`), then runs the user's own status line so theirs still shows.
@@ -70,7 +72,10 @@ function claudeStatusSettings() {
   try { own = JSON.parse(fs.readFileSync(path.join(require('os').homedir(), '.claude', 'settings.json'), 'utf8')).statusLine?.command || ''; } catch {}
   const f = statusFile(), script = path.join(dir, 'claude-status.sh'), settings = path.join(dir, 'claude-settings.json');
   fs.writeFileSync(script, `#!/bin/sh\nf=${shq(f)}\ncat > "$f.tmp" && mv "$f.tmp" "$f"\n${own ? `sh -c ${shq(own)} < "$f"\n` : ''}`);
-  fs.writeFileSync(settings, JSON.stringify({ statusLine: { type: 'command', command: `sh ${shq(script)}` } }));
+  // Exact tab state: Claude's hooks append "<tab id> <event>" lines that watchEvents() forwards to the UI.
+  const hook = (ev, matcher) => [{ ...(matcher && { matcher }), hooks: [{ type: 'command', command: `printf '%s ${ev}\\n' "$ORBIT_TAB" >> ${shq(eventsFile())}` }] }];
+  const hooks = { UserPromptSubmit: hook('busy'), PostToolUse: hook('busy'), Stop: hook('done'), Notification: hook('ask', 'permission_prompt|elicitation_dialog') };
+  fs.writeFileSync(settings, JSON.stringify({ statusLine: { type: 'command', command: `sh ${shq(script)}` }, hooks }));
   return settings;
 }
 
@@ -99,8 +104,8 @@ ipcMain.handle('pty:spawn', (_e, { preset, cwd, cols, rows, model, pull }) => {
   }
   // After the AI exits you land in a normal login shell, like Terminal.app.
   const args = cmd ? ['-l', '-i', '-c', `${cmd}; exec ${SHELL} -l`] : ['-l'];
-  const proc = pty.spawn(SHELL, args, { name: 'xterm-256color', cols: cols || 100, rows: rows || 30, cwd: dir, env: baseEnv(preset) });
   const id = nextId++;
+  const proc = pty.spawn(SHELL, args, { name: 'xterm-256color', cols: cols || 100, rows: rows || 30, cwd: dir, env: { ...baseEnv(preset), ORBIT_TAB: String(id) } });
   ptys.set(id, proc);
   proc.onData((d) => {
     if (pull && d.includes('\x1b]7777;pull-ok\x07')) {
@@ -115,6 +120,15 @@ ipcMain.handle('pty:spawn', (_e, { preset, cwd, cols, rows, model, pull }) => {
 ipcMain.on('pty:write', (_e, id, data) => ptys.get(id)?.write(data));
 ipcMain.on('pty:resize', (_e, id, cols, rows) => { try { ptys.get(id)?.resize(Math.max(2, cols), Math.max(2, rows)); } catch {} });
 ipcMain.on('pty:kill', (_e, id) => { try { ptys.get(id)?.kill(); } catch {} ptys.delete(id); });
+
+ipcMain.handle('prompt:files', async () => {
+  const result = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
+  return result.canceled ? [] : result.filePaths;
+});
+ipcMain.handle('dictation:start', (_e, locale) => dictation.start(
+  app.isPackaged ? path.join(process.resourcesPath, 'orbit-dictation') : path.join(__dirname, 'build/orbit-dictation'),
+  locale, (event) => send('dictation:event', event)));
+ipcMain.handle('dictation:stop', () => dictation.stop());
 
 // ---------- state ----------
 ipcMain.handle('state:get', () => ({
@@ -229,6 +243,22 @@ ipcMain.handle('open:file', async (_e, cwd, p, line, col) => {
   if (editor) require('child_process').execFile(editor, ['-g', `${file}:${Number(line) || 1}:${Number(col) || 1}`], () => {});
   else shell.showItemInFolder(file);
 });
+// ---------- agent events from hooks ----------
+function watchEvents() {
+  const f = eventsFile();
+  fs.writeFileSync(f, ''); // tab ids restart at 1 each launch
+  let pos = 0;
+  // shortcut: rereads the whole file per change; it's emptied each launch, so it stays small.
+  fs.watch(f, () => {
+    const buf = fs.readFileSync(f), text = buf.subarray(pos).toString();
+    if (!text.endsWith('\n')) return; // wait for the rest of a half-written line
+    pos = buf.length;
+    for (const line of text.split('\n')) {
+      const [id, ev] = line.split(' ');
+      if (ptys.has(Number(id)) && /^(busy|done|ask)$/.test(ev)) send('agent:event', Number(id), ev);
+    }
+  });
+}
 ipcMain.on('win:focus', () => { if (win) { win.show(); win.focus(); } });
 
 // ---------- clipboard images: keep the last 5 copied images as PNG files ----------
@@ -263,6 +293,8 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: true },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.on('render-process-gone', () => dictation.cancel());
+  win.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => { if (isMainFrame) dictation.cancel(); });
   win.once('ready-to-show', () => win.show());
   win.on('close', () => store.set('window', win.getBounds()));
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
@@ -285,6 +317,7 @@ app.whenReady().then(() => {
   let polling = false;
   setInterval(() => { if (polling) return; polling = true; pollClipboard().catch(() => {}).finally(() => (polling = false)); }, 1500);
   win.webContents.once('did-finish-load', watchProjects);
+  watchEvents();
   // Dev only: AIT_SHOT=/path.png [AIT_EVAL="js"] npm start -> runs the JS, saves a screenshot, quits.
   if (process.env.AIT_SHOT) win.webContents.on('console-message', (e) => console.log('[renderer]', e.message || e));
   if (process.env.AIT_SHOT) win.webContents.once('did-finish-load', async () => {
@@ -294,5 +327,5 @@ app.whenReady().then(() => {
     app.quit();
   });
 });
-app.on('before-quit', () => { for (const p of ptys.values()) { try { p.kill(); } catch {} } store && store.flush(); });
+app.on('before-quit', () => { dictation.cancel(); for (const p of ptys.values()) { try { p.kill(); } catch {} } store && store.flush(); });
 app.on('window-all-closed', () => app.quit());

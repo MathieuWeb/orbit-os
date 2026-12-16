@@ -86,7 +86,7 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 body[data-view="dash"] .dash, body[data-view="term"] .term-view { display: flex; }
 
 /* dashboard */
-.dash { overflow-y: auto; justify-content: center; }
+.dash { overflow: hidden; }
 .dash-inner { width: 100%; max-width: 1240px; padding: 26px 34px 40px; }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
 .hero-usage { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 22px 26px; }
@@ -537,3 +537,18 @@ body.nav-off .topbar { padding-left: 88px; } /* clear the window's traffic light
 .nav-toggle:hover { color: var(--text); background: rgba(255,255,255,.06); }
 .nav-toggle svg { width: 17px; height: 17px; }
 @media (prefers-reduced-motion: reduce) { body { transition: none; } }
+
+/* Editable prompt, attachments and native dictation. */
+.prompt-composer { flex: none; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.prompt-draft { display: block; width: 100%; min-height: 48px; max-height: 180px; resize: vertical; border: 0; background: transparent; color: var(--text); font: 12px/1.5 var(--mono); padding: 4px; }
+.prompt-draft:focus-visible { outline: 1px solid var(--ai); border-radius: 4px; }
+.prompt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 7px; }
+.prompt-actions button, .prompt-language, .prompt-file { border: 1px solid var(--line); border-radius: 6px; background: var(--term-bg); color: var(--muted); font: 11px var(--mono); padding: 6px 8px; cursor: pointer; }
+.prompt-actions button:hover, .prompt-file:hover { color: var(--text); border-color: var(--ai); }
+.prompt-actions .prompt-insert { margin-left: auto; color: var(--text); }
+.prompt-status { color: var(--muted); font-size: 10px; }
+.prompt-mic[aria-pressed="true"] { color: #ff8098; border-color: currentColor; }
+.prompt-files { display: flex; flex-wrap: wrap; gap: 5px; }
+.prompt-files:empty { display: none; }
+.prompt-file { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane.drop-target { outline: 2px solid var(--ai); outline-offset: -3px; }

@@ -1,14 +1,20 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, ...a) => fn(...a));
 
 contextBridge.exposeInMainWorld('api', {
+  filePath: (file) => webUtils.getPathForFile(file),
+  chooseFiles: () => ipcRenderer.invoke('prompt:files'),
+  startDictation: (locale) => ipcRenderer.invoke('dictation:start', locale),
+  stopDictation: () => ipcRenderer.invoke('dictation:stop'),
+  onDictation: on('dictation:event'),
   spawn: (opts) => ipcRenderer.invoke('pty:spawn', opts),
   write: (id, d) => ipcRenderer.send('pty:write', id, d),
   resize: (id, c, r) => ipcRenderer.send('pty:resize', id, c, r),
   kill: (id) => ipcRenderer.send('pty:kill', id),
   onData: on('pty:data'),
   onExit: on('pty:exit'),
+  onAgent: on('agent:event'),
   getState: () => ipcRenderer.invoke('state:get'),
   setState: (k, v) => ipcRenderer.invoke('state:set', k, v),
   listProjects: () => ipcRenderer.invoke('projects:list'),
